@@ -1,0 +1,516 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Ann Arbor Urban Environmental Quality Map</title>
+
+  <!-- OpenLayers CSS -->
+  <link rel="stylesheet"
+        href="https://cdn.jsdelivr.net/npm/ol@v7.5.2/ol.css">
+
+  <style>
+    html, body {
+      margin: 0;
+      padding: 0;
+      height: 100%;
+      font-family: Arial, sans-serif;
+    }
+
+    #map {
+      width: 100%;
+      height: 100%;
+    }
+
+    #controls {
+      position: absolute;
+      top: 10px;
+      left: 10px;
+      background: rgba(255, 255, 255, 0.95);
+      padding: 10px 12px;
+      border-radius: 6px;
+      box-shadow: 0 1px 4px rgba(0,0,0,0.3);
+      max-width: 260px;
+      font-size: 13px;
+      z-index: 1000;
+    }
+
+    #controls h2 {
+      margin: 0 0 6px 0;
+      font-size: 14px;
+      text-align: center;
+    }
+
+    .layer-group {
+      margin-bottom: 8px;
+      border-top: 1px solid #ddd;
+      padding-top: 6px;
+    }
+
+    .layer-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 4px;
+    }
+
+    .layer-row label {
+      flex: 1 1 auto;
+      margin-right: 4px;
+      cursor: pointer;
+    }
+
+    .layer-row input[type="range"] {
+      width: 80px;
+    }
+
+    #legendContainer {
+      max-height: 140px;
+      overflow-y: auto;
+      margin-top: 6px;
+      border-top: 1px solid #ddd;
+      padding-top: 4px;
+      font-size: 12px;
+    }
+
+    .legend-item {
+      margin-bottom: 4px;
+    }
+
+    .legend-item img {
+      border: 1px solid #ccc;
+      background: #fff;
+    }
+
+    /* Popup styling */
+    .ol-popup {
+      position: absolute;
+      background-color: white;
+      box-shadow: 0 1px 4px rgba(0,0,0,0.2);
+      padding: 10px;
+      border-radius: 6px;
+      border: 1px solid #cccccc;
+      min-width: 220px;
+    }
+    .ol-popup-closer {
+      text-decoration: none;
+      position: absolute;
+      top: 2px;
+      right: 8px;
+    }
+    .ol-popup-closer:after {
+      content: "✖";
+    }
+
+    iframe.finfo-frame {
+      border: none;
+      width: 100%;
+      height: 160px;
+    }
+  </style>
+</head>
+<body>
+
+<div id="map"></div>
+
+<div id="controls">
+  <h2>Urban Env Quality</h2>
+
+  <div class="layer-group">
+    <strong>Basemap</strong>
+    <div class="layer-row">
+      <label>OpenStreetMap</label>
+    </div>
+  </div>
+<div id="popup" class="ol-popup">
+  <a href="#" id="popup-closer" class="ol-popup-closer"></a>
+  <div id="popup-content"></div>
+</div>
+
+  <div class="layer-group">
+    <strong>Rasters</strong>
+
+    <div class="layer-row">
+      <label>
+        <input type="checkbox" id="chkLST" checked>
+        LST (°C)
+      </label>
+      <input type="range" id="opacityLST" min="0" max="1" step="0.05" value="0.7">
+    </div>
+
+    <div class="layer-row">
+      <label>
+        <input type="checkbox" id="chkNDVI" checked>
+        NDVI
+      </label>
+      <input type="range" id="opacityNDVI" min="0" max="1" step="0.05" value="0.7">
+    </div>
+  </div>
+
+  <div class="layer-group">
+    <strong>Vectors</strong>
+
+    <div class="layer-row">
+      <label>
+        <input type="checkbox" id="chkBoundary" checked>
+        City boundary
+      </label>
+      <input type="range" id="opacityBoundary" min="0" max="1" step="0.05" value="1">
+    </div>
+
+    <div class="layer-row">
+      <label>
+        <input type="checkbox" id="chkLanduse" checked>
+        Land use
+      </label>
+      <input type="range" id="opacityLanduse" min="0" max="1" step="0.05" value="0.6">
+    </div>
+
+    <div class="layer-row">
+      <label>
+        <input type="checkbox" id="chkRoads" checked>
+        Major roads
+      </label>
+      <input type="range" id="opacityRoads" min="0" max="1" step="0.05" value="0.9">
+    </div>
+
+    <div class="layer-row">
+      <label>
+        <input type="checkbox" id="chkAirQ" checked>
+        Air quality sites
+      </label>
+      <input type="range" id="opacityAirQ" min="0" max="1" step="0.05" value="1">
+    </div>
+  </div>
+
+  <div id="legendContainer">
+    <strong>Legends</strong>
+    <div class="legend-item">
+      <div>LST</div>
+      <img id="legendLST" alt="LST legend">
+    </div>
+    <div class="legend-item">
+      <div>NDVI</div>
+      <img id="legendNDVI" alt="NDVI legend">
+    </div>
+  </div>
+</div>
+
+<!-- Popup for air quality GetFeatureInfo -->
+<div id="popup" class="ol-popup" style="display:none;">
+  <a href="#" id="popup-closer" class="ol-popup-closer"></a>
+  <div id="popup-content"></div>
+</div>
+
+<!-- OpenLayers JS -->
+<script src="https://cdn.jsdelivr.net/npm/ol@v7.5.2/dist/ol.js"></script>
+<script>
+  // ====== CONFIG SECTION – EDIT LAYER NAMES HERE IF NEEDED ======
+  const geoserverWMS = 'http://localhost:8080/geoserver/urban_env/wms';
+
+  // If your GeoServer layer names differ, adjust here:
+  const layersConfig = {
+    lst:  'urban_env:LST',
+    ndvi: 'urban_env:AnnArbor_NDVI_2023_1',          // <- change if needed
+    boundary: 'urban_env:boundary',
+    landuse:  'urban_env:land use',
+    roads:    'urban_env:major roads',
+    airQ:     'urban_env:air quality points'  // <- change if needed
+  };
+  // ===============================================================
+
+  // Base map (OpenStreetMap)
+  const osmLayer = new ol.layer.Tile({
+    source: new ol.source.OSM(),
+    visible: true
+  });
+
+  // LST raster (already styled in GeoServer with blue–white–red ramp)
+  const lstLayer = new ol.layer.Tile({
+    source: new ol.source.TileWMS({
+      url: geoserverWMS,
+      params: {
+        'LAYERS': layersConfig.lst,
+        'TILED': true
+      },
+      serverType: 'geoserver'
+    }),
+    opacity: 0.7,
+    visible: true
+  });
+
+  // NDVI raster (green ramp in GeoServer)
+  const ndviLayer = new ol.layer.Tile({
+    source: new ol.source.TileWMS({
+      url: geoserverWMS,
+      params: {
+        'LAYERS': layersConfig.ndvi,
+        'TILED': true
+      },
+      serverType: 'geoserver'
+    }),
+    opacity: 0.7,
+    visible: true
+  });
+
+  // City boundary
+  const boundaryLayer = new ol.layer.Tile({
+    source: new ol.source.TileWMS({
+      url: geoserverWMS,
+      params: {
+        'LAYERS': layersConfig.boundary,
+        'TILED': true
+      },
+      serverType: 'geoserver'
+    }),
+    opacity: 1,
+    visible: true
+  });
+
+  // Land use polygons
+  const landuseLayer = new ol.layer.Tile({
+    source: new ol.source.TileWMS({
+      url: geoserverWMS,
+      params: {
+        'LAYERS': layersConfig.landuse,
+        'TILED': true
+      },
+      serverType: 'geoserver'
+    }),
+    opacity: 0.6,
+    visible: true
+  });
+
+  // Major roads
+  const roadsLayer = new ol.layer.Tile({
+    source: new ol.source.TileWMS({
+      url: geoserverWMS,
+      params: {
+        'LAYERS': layersConfig.roads,
+        'TILED': true
+      },
+      serverType: 'geoserver'
+    }),
+    opacity: 0.9,
+    visible: true
+  });
+
+  // Air quality monitoring points
+  const airQLayer = new ol.layer.Tile({
+    source: new ol.source.TileWMS({
+      url: geoserverWMS,
+      params: {
+        'LAYERS': layersConfig.airQ,
+        'TILED': true
+      },
+      serverType: 'geoserver'
+    }),
+    opacity: 1,
+    visible: true
+  });
+
+  // Map view centered on Ann Arbor
+  const map = new ol.Map({
+    target: 'map',
+    layers: [
+  osmLayer,
+  airQLayer,
+  boundaryLayer,   // must be above rasters
+  landuseLayer,    // must be above rasters
+  roadsLayer,
+  ndviLayer,       // rasters below vectors
+  lstLayer
+    ],
+    view: new ol.View({
+      center: ol.proj.fromLonLat([-83.7430, 42.2808]), // Ann Arbor
+      zoom: 12
+    })
+  });
+// ---------------- POPUP OVERLAY ----------------
+const container = document.getElementById('popup');
+const content = document.getElementById('popup-content');
+const closer = document.getElementById('popup-closer');
+
+const overlay = new ol.Overlay({
+  element: container,
+  autoPan: true,
+  autoPanAnimation: { duration: 250 }
+});
+map.addOverlay(overlay);
+
+closer.onclick = function () {
+  overlay.setPosition(undefined);
+  closer.blur();
+  return false;
+};
+
+// ---------------- WFS AIR QUALITY LAYER ----------------
+const airQualityLayer = new ol.layer.Vector({
+  source: new ol.source.Vector({
+    format: new ol.format.GeoJSON(),
+    url: function (extent) {
+      return (
+        'http://localhost:8080/geoserver/urban_env/ows?' +
+        'service=WFS&version=1.1.0&request=GetFeature' +
+        '&typeName=urban_env:air_quality_points' +
+        '&outputFormat=application/json'
+      );
+    }
+  }),
+  style: new ol.style.Style({
+    image: new ol.style.Circle({
+      radius: 6,
+      fill: new ol.style.Fill({ color: 'red' }),
+      stroke: new ol.style.Stroke({ color: '#fff', width: 1 })
+    })
+  })
+});
+
+map.addLayer(airQualityLayer);
+
+// ---------------- CLICK EVENT ----------------
+map.on('singleclick', function (evt) {
+  const feature = map.forEachFeatureAtPixel(evt.pixel, function (f) {
+    return f;
+  });
+
+  if (feature) {
+    const props = feature.getProperties();
+
+    content.innerHTML = `
+      <b>Air Quality Station</b><br>
+      <hr>
+      <b>PM2.5:</b> ${props.pm2point5_raw ?? 'N/A'} µg/m³<br>
+      <b>NO₂:</b> ${props.nitrogen_dioxide_raw ?? 'N/A'} ppb<br>
+      <b>O₃:</b> ${props.largest_pollutant_name ?? 'N/A'} ppb<br>
+      <b>Date:</b> ${props.month ?? 'N/A'}
+    `;
+
+    overlay.setPosition(evt.coordinate);
+  } else {
+    overlay.setPosition(undefined);
+  }
+});
+
+  // ============ UI WIRING: CHECKBOXES + OPACITY SLIDERS ============
+
+  function bindVisibility(checkboxId, layer) {
+    const chk = document.getElementById(checkboxId);
+    chk.addEventListener('change', () => {
+      layer.setVisible(chk.checked);
+    });
+  }
+
+  function bindOpacity(rangeId, layer) {
+    const slider = document.getElementById(rangeId);
+    slider.addEventListener('input', () => {
+      layer.setOpacity(parseFloat(slider.value));
+    });
+  }
+
+  bindVisibility('chkLST', lstLayer);
+  bindOpacity('opacityLST', lstLayer);
+
+  bindVisibility('chkNDVI', ndviLayer);
+  bindOpacity('opacityNDVI', ndviLayer);
+
+  bindVisibility('chkBoundary', boundaryLayer);
+  bindOpacity('opacityBoundary', boundaryLayer);
+
+  bindVisibility('chkLanduse', landuseLayer);
+  bindOpacity('opacityLanduse', landuseLayer);
+
+  bindVisibility('chkRoads', roadsLayer);
+  bindOpacity('opacityRoads', roadsLayer);
+
+  bindVisibility('chkAirQ', airQLayer);
+  bindOpacity('opacityAirQ', airQLayer);
+
+  // =================== LEGENDS FROM GEOSERVER ======================
+
+  function setLegend(imgElementId, layerName) {
+    const url = geoserverWMS +
+      '?REQUEST=GetLegendGraphic&VERSION=1.0.0' +
+      '&FORMAT=image/png&LAYER=' + encodeURIComponent(layerName);
+    document.getElementById(imgElementId).src = url;
+  }
+
+  setLegend('legendLST', layersConfig.lst);
+  setLegend('legendNDVI', layersConfig.ndvi);
+
+// ==================== AIR QUALITY POPUP (FINAL) ====================
+
+// Popup elements
+const popupContainer = document.getElementById('popup');
+const popupContent = document.getElementById('popup-content');
+const popupCloser = document.getElementById('popup-closer');
+
+// Popup overlay
+const popupOverlay = new ol.Overlay({
+  element: popupContainer,
+  autoPan: true,
+  autoPanAnimation: { duration: 250 }
+});
+map.addOverlay(popupOverlay);
+
+// Close button
+popupCloser.onclick = function () {
+  popupOverlay.setPosition(undefined);
+  popupCloser.blur();
+  return false;
+};
+
+// Click handler for VECTOR FEATURES ONLY
+map.on('singleclick', function (evt) {
+  let featureFound = false;
+
+  map.forEachFeatureAtPixel(evt.pixel, function (feature) {
+    featureFound = true;
+
+    const props = feature.getProperties();
+
+    popupContent.innerHTML = `
+      <b>Air Quality Monitoring Site</b>
+      <hr>
+      <b>Location:</b> ${props.location_name ?? 'N/A'}<br>
+      <b>PM2.5:</b> ${props.pm2point5_raw ?? 'N/A'} µg/m³<br>
+      <b>PM10:</b> ${props.pm10_raw ?? 'N/A'} µg/m³<br>
+      <b>NO₂:</b> ${props.nitrogen_dioxide_raw ?? 'N/A'} ppb<br>
+      <b>Dominant Pollutant:</b> ${props.largest_pollutant_name ?? 'N/A'}<br>
+      <b>Timestamp:</b> ${props.timestamp_hour_start ?? 'N/A'}
+    `;
+
+    popupOverlay.setPosition(evt.coordinate);
+  });
+
+  if (!featureFound) {
+    popupOverlay.setPosition(undefined);
+  }
+});
+   
+  map.on('singleclick', function (evt) {
+    if (!airQLayer.getVisible()) {
+      popupOverlay.setPosition(undefined);
+      popupContainer.style.display = 'none';
+      return;
+    }
+
+    const viewResolution = map.getView().getResolution();
+    const source = airQLayer.getSource();
+
+    const url = source.getFeatureInfoUrl(
+      evt.coordinate,
+      viewResolution,
+      'EPSG:3857',      // map projection
+      { 'INFO_FORMAT': 'text/html' }
+    );
+
+    if (url) {
+      popupContent.innerHTML =
+        '<iframe class="finfo-frame" src="' + url + '"></iframe>';
+      popupContainer.style.display = 'block';
+      popupOverlay.setPosition(evt.coordinate);
+    }
+  });
+</script>
+</body>
+</html>
